@@ -84,7 +84,12 @@ static uint32_t loadBe32 (const uint8_t *at)
 struct UfsPrd { uint64_t addr; uint32_t bytes; };
 static constexpr unsigned kMaxPrds = (kUcdStride - kPrdtOffset) / 16;
 static constexpr uint32_t kXferMax = 1U << 20, kPrdMax = 256U << 10;
-static bool gZeroCopy = true;
+// vermeer: the PRD path hands the controller the pages of the caller's buffer. On this board the first
+// large transfer through it (the 113 MB OS policy table) never completes: the command is issued and no
+// completion arrives, so the boot stops in configure() with no diagnostic. Reads through the slot data
+// area (gZeroCopy off) complete normally, so keep that path until the DMA window is understood.
+// native_ufs_set_zero_copy(1) turns the fast path back on for experiments.
+static bool gZeroCopy = false;
 
 static IOReturn hostIssue (const UfsSlot &slot, uint32_t direction, uint32_t dataBytes, uint32_t timeoutUs, uint64_t *deadline,
                            uint32_t *ocs, const UfsPrd *prd = nullptr, unsigned prds = 0, const void *buffer = nullptr)
