@@ -1949,6 +1949,7 @@ bool NativeUfsBlock::configure (const char *name, uint64_t absoluteOffset, uint6
     }
     bounceFree |= 1U << k;
   }
+  IOLog ("NativeUfs: %s lock and %u bounce buffers ready\n", name, kBounces);
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   // Reads are served only after each 4096-byte integrity block verifies against the owner-signed
   // policy; without a matching policy the device is never published.
@@ -1972,6 +1973,8 @@ static bool readPolicyTable (const char *window, uint8_t *table, uint64_t tableB
 {
   char name[32];
   if (snprintf (name, sizeof (name), "%s.vroot", window) >= static_cast<int> (sizeof (name))) return false;
+  IOLog ("NativeUfs: %s table lookup %llu bytes in %u objects\n", window,
+         (unsigned long long)tableBytes, gRootObjects);
   const RootWindow *object = nullptr;
   for (unsigned i = 0; i < gRootObjects; ++i)
     if (!strcmp (gRootObject[i].name, name)) object = &gRootObject[i];
@@ -2009,6 +2012,8 @@ volatile uint32_t native_ufs_integrity_failures = 0;
 
 bool NativeUfsBlock::configureVerification ()
 {
+  IOLog ("NativeUfs: %s verify start policies %llu bytes %llu\n", label,
+         (unsigned long long)verified_root_policy_count, (unsigned long long)bytes);
   gRootDiagnostic.stage = "policy selection";
   gRootDiagnostic.windowBytes = bytes;
   gRootDiagnostic.policyCount = verified_root_policy_count;
@@ -2044,6 +2049,7 @@ bool NativeUfsBlock::configureVerification ()
     gRootDiagnostic.stage = "no capacity-matching policy";
     return false;
   }
+  IOLog ("NativeUfs: %s policy found, %llu manifest bytes\n", label, (unsigned long long)manifestBytes);
   // A header-only policy carries its hash table in the root image instead of the boot image.
   const bool headerOnly = manifestBytes == VR_HEADER_BYTES + VR_SIGNATURE_BYTES;
   uint64_t hashBytes = 0;
@@ -2065,6 +2071,7 @@ bool NativeUfsBlock::configureVerification ()
   }
   verifiedStorageBytes = tableBytes + 4096;
   gRootDiagnostic.stage = "policy allocation";
+  IOLog ("NativeUfs: %s allocating %llu bytes\n", label, (unsigned long long)verifiedStorageBytes);
   if (kmem_alloc (kernel_map, &verifiedStorage, verifiedStorageBytes,
                   static_cast<kma_flags_t> (KMA_KOBJECT | KMA_DATA), VM_KERN_MEMORY_SECURITY) != KERN_SUCCESS) {
     return false;
