@@ -1938,6 +1938,7 @@ bool NativeUfsBlock::configure (const char *name, uint64_t absoluteOffset, uint6
   strlcpy (label, name, sizeof (label));
   absolute = absoluteOffset;
   bytes = size;
+  IOLog ("NativeUfs: configure %s %llu bytes\n", name, (unsigned long long)size);
   windowLock = IOLockAlloc ();
   if (!windowLock) return false;
   for (unsigned k = 0; k < kBounces; ++k) {
@@ -1976,15 +1977,29 @@ static bool readPolicyTable (const char *window, uint8_t *table, uint64_t tableB
     if (!strcmp (gRootObject[i].name, name)) object = &gRootObject[i];
   if (!object || object->size != tableBytes) return false;
   uint64_t lba = (gRootObjectBase + object->offset) / 4096, done = 0;
+  IOLog ("NativeUfs: %s table %llu bytes at lba %llu\n", window, (unsigned long long)tableBytes, (unsigned long long)lba);
+  // The policy tables are the first large transfers of the bring-up: take the slot data area instead of
+  // PRDs so a DMA scatter problem shows up as slow reads rather than a stalled command.
+  const bool savedZeroCopy = gZeroCopy;
+  gZeroCopy = false;
   while (done < tableBytes) {
     uint64_t left = tableBytes - done;
     uint32_t blocks = static_cast<uint32_t> (left >= kDataMax ? kDataMax / 4096 : (left + 4095) / 4096);
-    if (hostRead4k (0, lba, blocks, gScratch) != kIOReturnSuccess) return false;
+    if (hostRead4k (0, lba, blocks, gScratch) != kIOReturnSuccess) {
+      gZeroCopy = savedZeroCopy;
+      IOLog ("NativeUfs: %s table read failed at %llu\n", window, (unsigned long long)done);
+      return false;
+    }
     uint64_t take = left < blocks * 4096ULL ? left : blocks * 4096ULL;
     memcpy (table + done, gScratch, take);
     done += take;
     lba += blocks;
+    if ((done % (8ULL << 20)) < take) {
+      IOLog ("NativeUfs: %s table %llu/%llu\n", window, (unsigned long long)done, (unsigned long long)tableBytes);
+    }
   }
+  gZeroCopy = savedZeroCopy;
+  IOLog ("NativeUfs: %s table ok\n", window);
   return true;
 }
 // Time spent hashing/verifying and reading from the UFS transport, in generic-timer ticks (diagnostic only).
@@ -2652,6 +2667,7 @@ bool NativeUfs::startRoot (IOService *provider)
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
       for (unsigned i = 0; i < gPending; ++i) {
         gRootDiagnostic.publicationWindow = i;
+        IOLog ("NativeUfs: identity %u\n", i);
         if (!gPendingDevice[i]->signedVolumeUuid (gPendingUuid[i])) return false;
         for (unsigned j = 0; j < i; ++j) if (!strcmp (gPendingUuid[i], gPendingUuid[j])) return false;
       }
