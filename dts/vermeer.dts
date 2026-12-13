@@ -31,9 +31,17 @@
     // fault registers were identical (ELR 0xc258ce10, FAR 0xe8004000, x1 = x2 = 0x100000000),
     // so the early fault does not depend on this declaration. It is back to the reference
     // board's value, which is what the firmware's memory tables were built against.
-    memory@80000000 {
+    // The bootstrap window and the kernel image both live in the second DRAM bank, not in the
+    // low 2 GiB: the low range is cut into runs of at most 380 MiB by the modem, TA, cpucp and
+    // other carveouts, so DarwinBoot cannot take anything larger than the firmware's own 256 MiB
+    // Kernel reservation out of it, and 256 MiB cannot hold the macOS kernel beside the 136 MB
+    // of root hash tables. One contiguous 6 GiB range from 0x8c0000000 covers the 5 GiB extent
+    // the boot path copies the kernel image into (0x8c0190000 in this configuration) and the
+    // first GiB of the 8 GiB bank at 0xa00000000, which is where a 1 GiB window is carved. The
+    // ADT describes one range only, so this declaration follows the window, not the 16 GiB part.
+    memory@8c0000000 {
         device_type = "memory";
-        reg = <0 0x80000000 0 0x80000000>;
+        reg = <0x08 0xc0000000 0x01 0x80000000>;
     };
 
     reserved-memory {
